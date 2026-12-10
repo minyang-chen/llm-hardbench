@@ -29,6 +29,7 @@ usage:
 """
 import argparse
 import atexit
+import difflib
 import json
 import math
 import multiprocessing
@@ -710,6 +711,94 @@ def cmd_rescore(a):
         print(f"{suite}: rescored {len(rows) - len(stale)}" + (f" ({len(stale)} kept: not in the current question set)" if stale else ""))
 
 
+# ------------------------------------------------------------------------------------------------ smoke test
+
+def served_models(host, api_key=None):
+    """The model ids the server advertises, or (None, reason) when it has no /v1/models."""
+    req = urllib.request.Request(host.rstrip("/") + "/v1/models")
+    if api_key:
+        req.add_header("authorization", f"Bearer {api_key}")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            d = json.load(r)
+        return [m["id"] for m in d.get("data") or [] if isinstance(m, dict) and "id" in m], ""
+    except urllib.error.HTTPError as e:
+        return None, f"HTTP {e.code}"
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, KeyError) as e:
+        return None, f"{type(e).__name__}: {e}"
+
+
+def smoke_verdict(label, suites):
+    """Print one line per suite and return the suites where no request produced an answer."""
+    print(f"\n== smoke verdict: {label}", flush=True)
+    print(f"  {'suite':10} {'rows':>4} {'ok':>3} {'err':>3} {'empty':>5} {'cut':>3}  first error", flush=True)
+    failed, empty_all, cut_all = [], [], []
+    for suite in suites:
+        path = run_path(label, suite)
+        rows = read_rows(path) if os.path.exists(path) else []
+        errs = [r for r in rows if "error" in r]
+        empt = [r for r in rows if "error" not in r and not (r.get("text") or "").strip() and not r.get("tool_calls")]
+        cut = sum(1 for r in rows if r.get("finish") == "length")
+        good = len(rows) - len(errs) - len(empt)
+        first = (errs[0]["error"] if errs else "")[:70].replace("\n", " ")
+        print(f"  {suite:10} {len(rows):>4} {sum(bool(r.get('ok')) for r in rows):>3} {len(errs):>3} {len(empt):>5} {cut:>3}  "
+              + (first or ("no request reached the model" if not rows else "")) + ("  <-- FAIL" if not good else ""),
+              flush=True)
+        if not good:
+            failed.append(suite)
+        elif cut >= len(rows):
+            cut_all.append(suite)
+        if empt and len(empt) == len(rows):
+            empty_all.append(suite)
+    if cut_all:
+        print(f"\n   note: every answer in {', '.join(cut_all)} was cut at max_tokens; try --effort low or a larger context",
+              flush=True)
+    if empty_all:
+        print(f"   note: {', '.join(empty_all)} returned empty content; is the answer in reasoning_content only?", flush=True)
+    return failed
+
+
+def cmd_smoke(a):
+    """Is this server and model usable? Every suite must answer at least one item, or the step fails.
+
+    Checks the model id against /v1/models (a typo is the most common mistake), runs `--limit` items of every suite
+    through the normal run path (so the answers are saved and readable), then reports per suite how many requests
+    failed, came back empty, or were cut at max_tokens - and the server's own message for the first failure.
+    """
+    ids, why = served_models(a.host, a.api_key)
+    if ids is None:
+        print(f"   note: cannot read the model list from {a.host}/v1/models ({why}); testing {a.model} anyway", flush=True)
+    elif a.model in ids:
+        print(f"   {a.model} is served by {a.host}", flush=True)
+    else:
+        close = difflib.get_close_matches(a.model, ids, n=3, cutoff=0.6)
+        raise SystemExit(f"{a.model!r} is not served by {a.host}" +
+                         (f"; closest: {', '.join(close)}." if close else ".") +
+                         f"\n  served: {', '.join(ids[:12])}{' ...' if len(ids) > 12 else ''}")
+    label = a.label or f"smoke-{safe_name(a.model)}"
+    run = argparse.Namespace(label=label, model=a.model, host=a.host, effort=a.effort, temperature=a.temperature,
+                             api_key=a.api_key, workers=a.workers, suites=a.suites, limit=a.limit,
+                             retry_errors=True, accept_meta_change=a.accept_meta_change)
+    cmd_run(run)
+    suites = [s for s in (read_meta(label).get("suites") or SUITES) if s in SUITES]
+    failed = smoke_verdict(label, suites)
+    if not failed:
+        print("   SMOKE OK: every suite answered at least one item", flush=True)
+        return
+    first_error = next((r["error"] for s in failed for r in read_rows(run_path(label, s)) if "error" in r), "")
+    hints = []
+    if "503" in first_error or "stopped" in first_error:
+        hints.append("the server says the engine stopped: it is not the harness, the model did not come up")
+    if "empty answer" in first_error:
+        hints.append("the model returned no content: the whole max_tokens went to reasoning (finish=length) - "
+                     "try --effort low, or check the server's chat template / reasoning_content handling")
+    if "not JSON" in first_error:
+        hints.append("the model's tool-call arguments are not JSON: check how the server renders tools")
+    raise SystemExit(f"   SMOKE FAILED: {len(failed)} suite(s) got no answer at all: {', '.join(failed)}" +
+                     "".join(f"\n   {h}" for h in hints))
+
+
+
 # ------------------------------------------------------------------------------------------------ report
 
 def wilson(k, n, z=1.96):
@@ -877,9 +966,20 @@ def main():
     s.add_argument("label")
     st = sub.add_parser("status", parents=[common], help="progress of saved runs (all labels, or the ones named)")
     st.add_argument("labels", nargs="*", help="run labels; default: every folder under results/")
+    sm = sub.add_parser("smoke", parents=[common], help="is this server and model usable? (a few items of every suite)")
+    sm.add_argument("--model", required=True)
+    sm.add_argument("--host", default="http://127.0.0.1:18020")
+    sm.add_argument("--workers", type=int, default=2, help="requests at once (default 2)")
+    sm.add_argument("--suites", default=None, help="comma list; default all")
+    sm.add_argument("--limit", type=int, default=2, help="items per suite (default 2)")
+    sm.add_argument("--effort", default="high", help="reasoning_effort: off | low | high | xhigh (default high)")
+    sm.add_argument("--temperature", type=float, default=0.0)
+    sm.add_argument("--api-key", default=os.environ.get("HARDBENCH_API_KEY"))
+    sm.add_argument("--label", default=None, help="where to save (default smoke-<model>)")
+    sm.add_argument("--accept-meta-change", action="store_true", help="reuse a label whose saved run differs")
     a = ap.parse_args()
     DATA = os.path.abspath(a.data_dir)
-    {"run": cmd_run, "report": cmd_report, "rescore": cmd_rescore, "status": cmd_status}[a.cmd](a)
+    {"run": cmd_run, "report": cmd_report, "rescore": cmd_rescore, "status": cmd_status, "smoke": cmd_smoke}[a.cmd](a)
 
 
 if __name__ == "__main__":

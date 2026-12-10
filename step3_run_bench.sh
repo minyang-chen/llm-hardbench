@@ -20,8 +20,13 @@ PY=".venv/bin/python"
 usage() {
     cat <<'USAGE'
 usage:
-  bash step3_run_bench.sh LABEL MODEL [options]     run the bench (options below)
-  bash step3_run_bench.sh report LABEL [LABEL ...]  compare saved runs, writes results/REPORT-*.md
+  bash step3_run_bench.sh smoke MODEL [options]      is this server and model usable? (fails loudly if not)
+  bash step3_run_bench.sh LABEL MODEL [options]      run the bench (options below)
+  bash step3_run_bench.sh report LABEL [LABEL ...]   compare saved runs, writes results/REPORT-*.md
+
+smoke options: --host, --limit (default 2), --suites, --workers, --effort, --label, --accept-meta-change
+  It checks the model id against /v1/models, runs 2 items of every suite, and fails (exit 1) if any suite
+  got no answer at all - printing the server's own first error, e.g. a llama-swap "engine stopped".
 
 run options (passed to hardbench.py, defaults shown):
   --workers N       requests at once (default 2; use the model's parallel slots)
@@ -37,7 +42,8 @@ run options (passed to hardbench.py, defaults shown):
                     resume a label whose saved model/effort/temperature/host differ (mixes runs)
 
 examples:
-  bash step3_run_bench.sh smoke test-model --limit 2          # 2 items of every suite
+  bash step3_run_bench.sh smoke strata-qwen4-35b-a3b-ud-q4_k_xl --host http://192.168.1.206:18020
+  bash step3_run_bench.sh smoke test-model --limit 2          # 2 items of every suite, then a verdict
   bash step3_run_bench.sh mylabel my-model --workers 4        # full run
   bash step3_run_bench.sh report mylabel otherlabel           # paired comparison
 USAGE
@@ -51,6 +57,12 @@ case "${1:-}" in
     "")
         usage >&2
         exit 1
+        ;;
+    smoke)
+        shift
+        [ $# -ge 1 ] || { echo "usage: step3_run_bench.sh smoke MODEL [options]  (see --help)" >&2; exit 1; }
+        MODEL="$1"; shift
+        exec "$PY" -u hardbench.py smoke --model "$MODEL" "$@"
         ;;
     report)
         shift

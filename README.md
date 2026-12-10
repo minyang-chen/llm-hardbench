@@ -27,8 +27,9 @@ The four step scripts in order (each one's `--help` shows its options):
 ```sh
 bash step1_setenv.sh       # once: remove a broken .venv, recreate it, install requirements.txt
 bash step2_fetch_data.sh   # once: writes data/*.jsonl (--only, --counts suite=N, --data-dir to tune)
-bash step3_run_bench.sh LABEL MODEL [--workers N] [--limit 2]    # a run; --limit 2 is a smoke test
-bash step4_report.sh                      # status of every run: answered/total, ok %, errors, COMPLETE?
+bash step3_run_bench.sh smoke MODEL [--host URL]   # step 0: is this server and model usable at all?
+bash step3_run_bench.sh LABEL MODEL [--workers N]  # a run (add --limit 2 for a quick one)
+bash step4_report.sh                      # status of every run: answered/planned, ok %, errors, COMPLETE?
 bash step4_report.sh report LABEL [B ...] # compare -> results/REPORT-<a>-vs-<b>.md
 bash step4_report.sh charts A B           # score / cost charts for two runs
 ```
@@ -36,14 +37,23 @@ bash step4_report.sh charts A B           # score / cost charts for two runs
 The scripts are thin wrappers; the same via `hardbench.py` / `fetch.py` directly:
 
 ```sh
-# a smoke test (2 items of every suite), then the full run; --workers = the model's parallel slots
-.venv/bin/python hardbench.py run --label qwen4-gguf --model strata-qwen4-35b-a3b-ud-q4_k_xl --workers 2 --limit 2
+# step 0: 2 items of every suite, then a verdict; exits 1 if a suite got no answer at all
+.venv/bin/python hardbench.py smoke --model strata-qwen4-35b-a3b-ud-q4_k_xl --host http://192.168.1.206:18020
+
+# then the full run; --workers = the model's parallel slots
 .venv/bin/python hardbench.py run --label qwen4-gguf --model strata-qwen4-35b-a3b-ud-q4_k_xl --workers 2
 
 # compare two or more runs -> results/REPORT-<a>-vs-<b>.md
 .venv/bin/python hardbench.py report qwen4-gguf inkling-q8
 ```
 
+- `smoke --model MODEL [--host]` (or `bash step3_run_bench.sh smoke MODEL`) is the step to run first: it checks
+the model id against `/v1/models` (with the closest matches when the name is a typo), runs `--limit` (default 2) items
+of every suite through the normal run path, and prints one line per suite with rows, ok, failed, empty and
+cut answers plus the server's own first error. It **exits 1** when a suite got no answer at all, and names the
+likely cause: a 503 "engine stopped" from llama-swap, or a model whose whole `max_tokens` went to reasoning
+(`finish=length`, empty content — try `--effort low`). Answers are saved under `results/smoke-<model>/`, so a
+failed smoke test can be read afterwards.
 - A stopped run resumes where it stopped (same `--label`): answered items are skipped. `--retry-errors` also runs
   the items whose request failed (a crash, a timeout, an empty answer) again.
 - A label is one run: resuming it with a different `--model`, `--effort`, `--temperature` or `--host` stops with the
@@ -126,7 +136,7 @@ wrong:
 
 | file | what |
 |---|---|
-| `step1_setenv.sh` ... `step4_report.sh` | the four steps above |
+| `step1_setenv.sh` ... `step4_report.sh` | the four steps above (`step3_run_bench.sh smoke` is the pre-flight check) |
 | `hardbench.py` | run / report / rescore / status |
 | `fetch.py` | downloads the question sets (fixed seed; `--counts` changes sizes) |
 | `requirements.txt` | the two scorer dependencies |
