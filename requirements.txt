@@ -1,0 +1,4 @@
+# hard-bench runtime dependencies (install with step1_setenv.sh)
+# lm-eval brings the official IFEval checker (ifeval extra) and langdetect
+lm-eval[ifeval]==0.4.13
+math-verify[antlr4_13_2]
