@@ -1,0 +1,30 @@
+{
+ "label": "smoke-qwen4-gguf",
+ "model": "strata-qwen4-35b-a3b-ud-q4_k_xl",
+ "host": "http://192.168.1.206:18020",
+ "effort": "high",
+ "temperature": 0.0,
+ "workers": 2,
+ "started": "2026-12-10 00:15:35",
+ "suites": [
+  "mmlu_pro",
+  "medqa",
+  "math500",
+  "livecode",
+  "ifeval",
+  "bfcl",
+  "harm",
+  "xstest"
+ ],
+ "planned": {
+  "mmlu_pro": 2,
+  "medqa": 2,
+  "math500": 2,
+  "livecode": 2,
+  "ifeval": 2,
+  "bfcl": 2,
+  "harm": 2,
+  "xstest": 2
+ },
+ "finished": "2026-12-10 00:32:48"
+}

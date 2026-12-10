@@ -143,4 +143,5 @@ wrong:
 | `data/` | the fixed question sets (`<suite>.jsonl`) |
 | `results/` | saved runs: `results/<label>/<suite>.jsonl`, `meta.json`, reports, charts |
 | `results-dec-06-2026/`, `results.bak-pre-rescore/` | backups of earlier runs (not the live dir) |
+| `results/smoke-<model>/` | the 2026-12-10 pre-flight runs: Inkling clean on all 8 suites, Qwen4 GGUF 5 suites down with llama-swap's "engine stopped" |
 | `make_charts.py` | chart drawing, used by `step4_report.sh charts` |
