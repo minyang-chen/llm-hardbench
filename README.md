@@ -132,5 +132,5 @@ wrong:
 | `requirements.txt` | the two scorer dependencies |
 | `data/` | the fixed question sets (`<suite>.jsonl`) |
 | `results/` | saved runs: `results/<label>/<suite>.jsonl`, `meta.json`, reports, charts |
-| `results-dec-12-2026/`, `results.bak-pre-rescore/` | backups of earlier runs (not the live dir) |
+| `results-dec-06-2026/`, `results.bak-pre-rescore/` | backups of earlier runs (not the live dir) |
 | `make_charts.py` | chart drawing, used by `step4_report.sh charts` |

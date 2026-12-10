@@ -11,5 +11,5 @@ __pycache__/
 .pi/
 
 # stale copies of the code (the result folders under results*/ are kept on purpose:
-# results/ is the live output, results-dec-12-2026/ and results.bak-pre-rescore/ are archives)
+# results/ is the live output, results-dec-06-2026/ and results.bak-pre-rescore/ are archives)
 *.py.bak-*
